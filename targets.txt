@@ -1,0 +1,15 @@
+# 目标列表文件
+# 格式：host port protocol
+# protocol 支持：ssh, mysql, redis, ftp, rdp
+
+# SSH服务
+localhost 2222 ssh
+
+# MySQL服务
+localhost 3306 mysql
+
+# Redis服务
+localhost 6379 redis
+
+# FTP服务
+localhost 21 ftp

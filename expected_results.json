@@ -1,0 +1,75 @@
+{
+  "description": "预设的弱口令账号列表，用于验证扫描结果的准确性",
+  "target_environment": "Docker Compose 靶机环境",
+  "expected_logins": [
+    {
+      "host": "localhost",
+      "port": 2222,
+      "protocol": "ssh",
+      "username": "testuser",
+      "password": "password123",
+      "description": "SSH服务 - 来自linuxserver/openssh-server容器"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "root",
+      "password": "root123",
+      "description": "MySQL服务 - root用户"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "dbuser",
+      "password": "dbpass",
+      "description": "MySQL服务 - 普通用户"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "admin",
+      "password": "admin123",
+      "description": "MySQL服务 - 来自init.sql的管理员用户"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "guest",
+      "password": "guest",
+      "description": "MySQL服务 - 来自init.sql的访客用户"
+    },
+    {
+      "host": "localhost",
+      "port": 6379,
+      "protocol": "redis",
+      "username": "",
+      "password": "redispass",
+      "description": "Redis服务 - 无用户名，仅密码认证"
+    },
+    {
+      "host": "localhost",
+      "port": 21,
+      "protocol": "ftp",
+      "username": "ftpuser",
+      "password": "ftppass",
+      "description": "FTP服务 - 来自stilliard/pure-ftpd容器"
+    }
+  ],
+  "protocol_notes": {
+    "rdp": {
+      "status": "受限支持",
+      "description": "RDP协议主要用于Windows远程桌面",
+      "limitations": [
+        "纯Python实现的RDP握手可以检测服务是否运行，但完整认证需要NLA支持",
+        "Windows环境可使用pywin32库进行完整认证",
+        "Linux环境可安装xfreerdp工具进行认证检测",
+        "Docker中运行RDP服务需要Windows容器或特殊配置"
+      ],
+      "test_method": "当前实现可检测RDP端口开放状态，完整认证需要额外工具支持"
+    }
+  }
+}
