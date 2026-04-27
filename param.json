@@ -1,0 +1,116 @@
+{
+  "name": "Weak Password Scanner",
+  "description": "弱口令扫描工具 - 支持SSH、MySQL、Redis、FTP、RDP等常见协议",
+  "version": "2.0.0",
+  "params": [
+    {
+      "keyword": "--targets",
+      "desc": "目标列表文件路径，每行格式为：host port protocol，例如：192.168.1.1 22 ssh。支持IPv4地址和主机名。",
+      "default": "",
+      "must": true,
+      "example": "targets.txt"
+    },
+    {
+      "keyword": "--protocols",
+      "desc": "协议列表，用逗号分隔，支持的协议包括：ssh、mysql、redis、ftp、rdp。注意：RDP协议在非Windows环境下支持受限。",
+      "default": "",
+      "must": true,
+      "example": "ssh,mysql,redis,ftp"
+    },
+    {
+      "keyword": "--users",
+      "desc": "用户名字典文件路径，每行一个用户名，以#开头的行视为注释。Redis协议不需要用户名，会自动忽略。",
+      "default": "",
+      "must": true,
+      "example": "users.txt"
+    },
+    {
+      "keyword": "--passwords",
+      "desc": "密码字典文件路径，每行一个密码，以#开头的行视为注释。",
+      "default": "",
+      "must": true,
+      "example": "passwords.txt"
+    },
+    {
+      "keyword": "--threads",
+      "desc": "并发线程数，控制同时尝试的登录连接数量。建议根据目标服务器的负载能力设置，过高可能导致目标服务器拒绝连接。",
+      "default": "10",
+      "must": false,
+      "example": "5"
+    },
+    {
+      "keyword": "--timeout",
+      "desc": "连接超时时间（秒），等待目标服务器响应的最长时间。网络环境较差时可适当增加。",
+      "default": "5",
+      "must": false,
+      "example": "3"
+    },
+    {
+      "keyword": "--output",
+      "desc": "输出目录，扫描结果和日志文件将保存到该目录。目录不存在时会自动创建。",
+      "default": "./logs",
+      "must": false,
+      "example": "./scan_results"
+    },
+    {
+      "keyword": "--debug",
+      "desc": "启用调试模式，显示详细日志，包括所有认证失败的尝试和协议错误信息。",
+      "default": "false",
+      "must": false,
+      "example": "--debug"
+    },
+    {
+      "keyword": "--compare",
+      "desc": "与预期结果文件对比验证，用于测试环境验证扫描结果的准确性。需要提供包含expected_logins的JSON文件路径。",
+      "default": "",
+      "must": false,
+      "example": "expected_results.json"
+    }
+  ],
+  "supported_protocols": {
+    "ssh": {
+      "description": "SSH (Secure Shell) - 安全远程登录协议",
+      "libraries": ["paramiko"],
+      "authentication": "用户名 + 密码"
+    },
+    "mysql": {
+      "description": "MySQL - 关系型数据库服务",
+      "libraries": ["pymysql"],
+      "authentication": "用户名 + 密码"
+    },
+    "redis": {
+      "description": "Redis - 内存数据存储服务",
+      "libraries": ["redis"],
+      "authentication": "仅密码（无用户名）"
+    },
+    "ftp": {
+      "description": "FTP (File Transfer Protocol) - 文件传输协议",
+      "libraries": ["ftplib (标准库)"],
+      "authentication": "用户名 + 密码"
+    },
+    "rdp": {
+      "description": "RDP (Remote Desktop Protocol) - 远程桌面协议",
+      "libraries": ["socket (原生实现)", "xfreerdp (外部工具)"],
+      "authentication": "用户名 + 密码",
+      "limitations": [
+        "纯Python实现仅支持基本握手检测",
+        "完整认证需要NLA支持，推荐使用xfreerdp工具",
+        "Windows环境可使用pywin32库"
+      ]
+    }
+  },
+  "result_formats": {
+    "successful_logins_*.json": {
+      "description": "成功登录结果",
+      "fields": ["host", "port", "protocol", "username", "password", "timestamp", "result", "message"]
+    },
+    "errors_*.json": {
+      "description": "网络错误和超时记录",
+      "fields": ["host", "port", "protocol", "username", "password", "timestamp", "result", "message"]
+    },
+    "scan_result_*.log": {
+      "description": "完整扫描日志",
+      "level": "INFO (默认) / DEBUG (调试模式)"
+    }
+  }
+}
