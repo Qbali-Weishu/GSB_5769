@@ -7,6 +7,7 @@
 
 import json
 import logging
+import sys
 from typing import Dict, List, Any, Set, Tuple
 
 
@@ -14,16 +15,24 @@ def normalize_login(login: Dict[str, Any]) -> Tuple[str, int, str, str, str]:
     """
     标准化登录记录，便于对比
     
+    处理规则：
+    1. 所有字符串去除首尾空格
+    2. 协议名转为小写
+    3. Redis协议的用户名统一为空字符串（因为Redis不使用用户名认证）
+    
     Returns:
         (host, port, protocol, username, password)
     """
-    return (
-        login.get("host", "").strip(),
-        login.get("port", 0),
-        login.get("protocol", "").strip().lower(),
-        login.get("username", "").strip(),
-        login.get("password", "").strip()
-    )
+    host = login.get("host", "").strip().lower()
+    port = int(login.get("port", 0))
+    protocol = login.get("protocol", "").strip().lower()
+    username = login.get("username", "").strip()
+    password = login.get("password", "").strip()
+    
+    if protocol == "redis":
+        username = ""
+    
+    return (host, port, protocol, username, password)
 
 
 def load_expected_results(filepath: str) -> List[Dict[str, Any]]:
@@ -61,24 +70,30 @@ def compare_results(
         logger = logging.getLogger(__name__)
     
     logger.info("=" * 60)
-    logger.info("开始对比验证扫描结果")
+    logger.info("对比验证扫描结果")
     logger.info("=" * 60)
     
     expected_results = load_expected_results(expected_file)
     
-    logger.info(f"加载预期结果: {len(expected_results)} 个")
-    logger.info(f"实际扫描结果: {len(actual_results)} 个")
+    logger.info(f"预期结果数量: {len(expected_results)}")
+    logger.info(f"实际结果数量: {len(actual_results)}")
     
     expected_set: Set[Tuple[str, int, str, str, str]] = set()
+    expected_details: Dict[Tuple, Dict] = {}
+    
     for login in expected_results:
         key = normalize_login(login)
         expected_set.add(key)
+        expected_details[key] = login
         logger.debug(f"预期: {key}")
     
     actual_set: Set[Tuple[str, int, str, str, str]] = set()
+    actual_details: Dict[Tuple, Dict] = {}
+    
     for login in actual_results:
         key = normalize_login(login)
         actual_set.add(key)
+        actual_details[key] = login
         logger.debug(f"实际: {key}")
     
     matched = expected_set & actual_set
@@ -89,20 +104,25 @@ def compare_results(
     logger.info("对比统计:")
     logger.info(f"  预期总数: {len(expected_set)}")
     logger.info(f"  实际总数: {len(actual_set)}")
-    logger.info(f"  匹配成功: {len(matched)}")
-    logger.info(f"  遗漏 (未检测到): {len(missing)}")
-    logger.info(f"  误报 (错误检测): {len(unexpected)}")
+    logger.info(f"  ✓ 匹配成功: {len(matched)}")
+    logger.info(f"  ✗ 遗漏 (未检测到): {len(missing)}")
+    logger.info(f"  ✗ 误报 (错误检测): {len(unexpected)}")
     
     if missing:
         logger.warning("-" * 60)
-        logger.warning("遗漏的登录记录 (应该检测到但未检测到):")
+        logger.warning("⚠ 遗漏的登录记录 (应该检测到但未检测到):")
         for item in sorted(missing):
             host, port, protocol, username, password = item
-            logger.warning(f"  - {protocol}://{host}:{port} - {username}:{password}")
+            detail = expected_details.get(item, {})
+            desc = detail.get("description", "")
+            if desc:
+                logger.warning(f"  - {protocol}://{host}:{port} - {username}:{password} ({desc})")
+            else:
+                logger.warning(f"  - {protocol}://{host}:{port} - {username}:{password}")
     
     if unexpected:
         logger.warning("-" * 60)
-        logger.warning("误报的登录记录 (不应该检测到但检测到了):")
+        logger.warning("⚠ 误报的登录记录 (不应该检测到但检测到了):")
         for item in sorted(unexpected):
             host, port, protocol, username, password = item
             logger.warning(f"  - {protocol}://{host}:{port} - {username}:{password}")
@@ -118,7 +138,7 @@ def compare_results(
     
     logger.info("=" * 60)
     
-    return {
+    result = {
         "success": success,
         "statistics": {
             "expected_count": len(expected_set),
@@ -151,11 +171,12 @@ def compare_results(
             ]
         }
     }
+    
+    return result
 
 
 def main():
     import argparse
-    import sys
     
     parser = argparse.ArgumentParser(description='扫描结果对比验证工具')
     parser.add_argument('--actual', required=True, help='实际扫描结果文件路径 (JSON)')

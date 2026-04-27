@@ -27,14 +27,6 @@ class ConnectionResult(Enum):
     TIMEOUT = "timeout"
 
 
-class RDPConnectionError(Exception):
-    pass
-
-
-class RDPCredentialError(Exception):
-    pass
-
-
 class ProtocolScanner:
     """各种协议的登录验证器"""
     
@@ -43,11 +35,7 @@ class ProtocolScanner:
         self.logger = logger if logger else logging.getLogger(__name__)
     
     def test_ssh(self, host: str, port: int, username: str, password: str) -> Tuple[ConnectionResult, str]:
-        """测试SSH连接
-        
-        Returns:
-            元组 (结果类型, 详细信息)
-        """
+        """测试SSH连接"""
         try:
             ssh_client = paramiko.SSHClient()
             ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -74,11 +62,7 @@ class ProtocolScanner:
             return ConnectionResult.PROTOCOL_ERROR, f"SSH未知错误: {e}"
     
     def test_mysql(self, host: str, port: int, username: str, password: str) -> Tuple[ConnectionResult, str]:
-        """测试MySQL连接
-        
-        Returns:
-            元组 (结果类型, 详细信息)
-        """
+        """测试MySQL连接"""
         try:
             connection = pymysql.connect(
                 host=host,
@@ -108,11 +92,7 @@ class ProtocolScanner:
             return ConnectionResult.PROTOCOL_ERROR, f"MySQL未知错误: {e}"
     
     def test_redis(self, host: str, port: int, username: str, password: str) -> Tuple[ConnectionResult, str]:
-        """测试Redis连接
-        
-        Returns:
-            元组 (结果类型, 详细信息)
-        """
+        """测试Redis连接"""
         try:
             r = redis.Redis(
                 host=host,
@@ -146,11 +126,7 @@ class ProtocolScanner:
             return ConnectionResult.PROTOCOL_ERROR, f"Redis未知错误: {e}"
     
     def test_ftp(self, host: str, port: int, username: str, password: str) -> Tuple[ConnectionResult, str]:
-        """测试FTP连接
-        
-        Returns:
-            元组 (结果类型, 详细信息)
-        """
+        """测试FTP连接"""
         import ftplib
         try:
             ftp = ftplib.FTP()
@@ -180,12 +156,17 @@ class ProtocolScanner:
             return ConnectionResult.PROTOCOL_ERROR, f"FTP未知错误: {e}"
     
     def test_rdp(self, host: str, port: int, username: str, password: str) -> Tuple[ConnectionResult, str]:
-        """测试RDP连接
+        """
+        测试RDP服务检测（简化版）
         
-        实现RDP协议的基本握手和认证检测
+        仅检测：
+        1. 端口是否开放
+        2. 是否响应RDP协议握手（TPKT/X.224）
         
-        Returns:
-            元组 (结果类型, 详细信息)
+        不进行完整认证检测，因为：
+        - RDP完整认证需要NLA (Network Level Authentication)
+        - 跨平台实现复杂
+        - 主要用于检测RDP服务是否存在
         """
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -196,155 +177,61 @@ class ProtocolScanner:
             except socket.timeout:
                 return ConnectionResult.TIMEOUT, f"RDP连接超时 ({self.timeout}秒)"
             except socket.error as e:
-                return ConnectionResult.NETWORK_ERROR, f"RDP网络错误: {e}"
+                return ConnectionResult.NETWORK_ERROR, f"RDP端口未开放或无法连接: {e}"
             
             try:
-                result, message = self._rdp_handshake_and_auth(sock, username, password)
+                tpkt_header = struct.pack('!BBH', 3, 0, 11)
+                x224_cookie = b''
+                x224_header = struct.pack('!BBB', 
+                    6 + len(x224_cookie) + 1 + 8,
+                    0xE0,
+                    0
+                )
+                protocol_negotiation = (
+                    b'\x01\x00' +
+                    struct.pack('<H', 8) +
+                    struct.pack('<I', 0x00000008)
+                )
+                
+                initial_pdu = tpkt_header + x224_header + x224_cookie + b'\x00' + protocol_negotiation
+                sock.sendall(initial_pdu)
+                
+                response = sock.recv(1024)
                 sock.close()
-                return result, message
+                
+                if len(response) >= 4:
+                    tpkt_version = response[0]
+                    if tpkt_version == 3:
+                        return ConnectionResult.NETWORK_ERROR, f"RDP服务检测成功 - 端口开放且响应RDP协议指纹，但完整认证检测受限（需要Windows环境或xfreerdp工具）"
+                
+                return ConnectionResult.PROTOCOL_ERROR, "RDP端口开放但协议响应异常"
+                
             except socket.timeout:
                 sock.close()
                 return ConnectionResult.TIMEOUT, f"RDP协议交换超时 ({self.timeout}秒)"
             except socket.error as e:
                 sock.close()
                 return ConnectionResult.NETWORK_ERROR, f"RDP网络错误: {e}"
-            except Exception as e:
-                sock.close()
-                return ConnectionResult.PROTOCOL_ERROR, f"RDP协议错误: {e}"
                 
         except Exception as e:
-            return ConnectionResult.PROTOCOL_ERROR, f"RDP未知错误: {e}"
-    
-    def _rdp_handshake_and_auth(self, sock: socket.socket, username: str, password: str) -> Tuple[ConnectionResult, str]:
-        """
-        执行RDP握手和基本认证检测
-        
-        注意：这是一个简化的RDP握手实现，用于检测基本的连接和认证状态
-        完整的RDP认证需要更复杂的实现，包括NLA (Network Level Authentication)
-        """
-        try:
-            tpkt_header = self._build_tpkt_header(11)
-            x224_connection_request = self._build_x224_connection_request()
-            initial_pdu = tpkt_header + x224_connection_request
-            sock.sendall(initial_pdu)
-            
-            response = sock.recv(1024)
-            if len(response) < 4:
-                return ConnectionResult.PROTOCOL_ERROR, "RDP响应太短"
-            
-            tpkt_version = response[0]
-            if tpkt_version != 3:
-                return ConnectionResult.PROTOCOL_ERROR, f"无效的TPKT版本: {tpkt_version}"
-            
-            x224_code = response[5] if len(response) > 5 else 0
-            if x224_code == 0x0D:
-                pass
-            elif x224_code == 0x0E:
-                return ConnectionResult.AUTH_FAILED, "RDP连接请求被拒绝"
-            else:
-                return ConnectionResult.PROTOCOL_ERROR, f"未知的X.224响应码: {hex(x224_code)}"
-            
-            try:
-                import subprocess
-                result = self._test_rdp_with_external_tool(host, port, username, password)
-                if result == ConnectionResult.SUCCESS:
-                    return ConnectionResult.SUCCESS, "RDP登录成功 (通过外部工具检测)"
-                elif result == ConnectionResult.AUTH_FAILED:
-                    return ConnectionResult.AUTH_FAILED, "RDP认证失败 (通过外部工具检测)"
-            except ImportError:
-                pass
-            except Exception:
-                pass
-            
-            return ConnectionResult.NETWORK_ERROR, "RDP服务可连接，但认证检测需要完整的RDP客户端实现 (建议在Windows环境使用pywin32或使用xfreerdp工具)"
-            
-        except Exception as e:
-            raise e
-    
-    def _build_tpkt_header(self, length: int) -> bytes:
-        """构建TPKT头部"""
-        return struct.pack('!BBH', 3, 0, length)
-    
-    def _build_x224_connection_request(self) -> bytes:
-        """构建X.224连接请求PDU"""
-        x224_header = struct.pack('!BBB', 
-            6,
-            0xE0,
-            0
-        )
-        
-        routing_token = b''
-        cookie = b''
-        
-        protocol_data = (
-            b'\x01\x00' +
-            struct.pack('<H', 8) +
-            struct.pack('<I', 0x00000008)
-        )
-        
-        total_length = len(x224_header) + len(routing_token) + len(cookie) + 1 + len(protocol_data)
-        
-        x224_header = struct.pack('!BBB', 
-            total_length - 1,
-            0xE0,
-            0
-        )
-        
-        return x224_header + routing_token + cookie + b'\x00' + protocol_data
-    
-    def _test_rdp_with_external_tool(self, host: str, port: int, username: str, password: str) -> Optional[ConnectionResult]:
-        """
-        尝试使用外部RDP工具进行认证检测
-        注意：这需要系统安装了xfreerdp等工具
-        """
-        import subprocess
-        import shutil
-        
-        xfreerdp_path = shutil.which('xfreerdp')
-        if not xfreerdp_path:
-            return None
-        
-        try:
-            cmd = [
-                xfreerdp_path,
-                '/v:{}:{}'.format(host, port),
-                '/u:{}'.format(username),
-                '/p:{}'.format(password),
-                '/cert:ignore',
-                '+auth-only',
-                '/log-level:WARN'
-            ]
-            
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=self.timeout + 5,
-                text=True
-            )
-            
-            output = result.stdout + result.stderr
-            
-            if result.returncode == 0:
-                return ConnectionResult.SUCCESS
-            elif 'authentication failure' in output.lower() or 'logon failure' in output.lower():
-                return ConnectionResult.AUTH_FAILED
-            elif 'timeout' in output.lower():
-                return ConnectionResult.TIMEOUT
-            elif 'connection refused' in output.lower() or 'unreachable' in output.lower():
-                return ConnectionResult.NETWORK_ERROR
-            else:
-                return None
-                
-        except subprocess.TimeoutExpired:
-            return ConnectionResult.TIMEOUT
-        except Exception:
-            return None
+            return ConnectionResult.PROTOCOL_ERROR, f"RDP检测错误: {e}"
 
 
 class TargetValidator:
     """目标格式校验器"""
     
     VALID_PROTOCOLS = {'ssh', 'mysql', 'redis', 'ftp', 'rdp'}
+    
+    FORMAT_EXAMPLE = """
+格式示例：
+  localhost 22 ssh
+  192.168.1.1 3306 mysql
+  10.0.0.5 6379 redis
+  server.example.com 21 ftp
+  
+每行格式：[主机/IP] [端口] [协议]
+支持的协议：ssh, mysql, redis, ftp, rdp
+"""
     
     @staticmethod
     def validate_host(host: str) -> Tuple[bool, str]:
@@ -388,11 +275,7 @@ class TargetValidator:
     
     @staticmethod
     def validate_protocol(protocol: str) -> Tuple[bool, str, str]:
-        """验证协议类型
-        
-        Returns:
-            (是否有效, 标准化协议名或空字符串, 错误信息或空字符串)
-        """
+        """验证协议类型"""
         protocol_lower = protocol.strip().lower()
         if protocol_lower not in TargetValidator.VALID_PROTOCOLS:
             return False, "", f"不支持的协议: {protocol}，支持的协议: {', '.join(TargetValidator.VALID_PROTOCOLS)}"
@@ -412,7 +295,12 @@ class TargetValidator:
         
         parts = line.split()
         if len(parts) < 3:
-            return False, None, f"第{line_number}行格式错误，需要至少3个字段 (host port protocol)，实际只有{len(parts)}个"
+            error_msg = (
+                f"第{line_number}行格式错误: '{line}'\n"
+                f"  需要3个字段 (host port protocol)，实际只有{len(parts)}个\n"
+                f"  {TargetValidator.FORMAT_EXAMPLE}"
+            )
+            return False, None, error_msg
         
         host = parts[0]
         port_str = parts[1]
@@ -420,15 +308,30 @@ class TargetValidator:
         
         valid, msg = TargetValidator.validate_host(host)
         if not valid:
-            return False, None, f"第{line_number}行: {msg}"
+            error_msg = (
+                f"第{line_number}行错误: {msg}\n"
+                f"  行内容: '{line}'\n"
+                f"  {TargetValidator.FORMAT_EXAMPLE}"
+            )
+            return False, None, error_msg
         
         valid, port, msg = TargetValidator.validate_port(port_str)
         if not valid:
-            return False, None, f"第{line_number}行: {msg}"
+            error_msg = (
+                f"第{line_number}行错误: {msg}\n"
+                f"  行内容: '{line}'\n"
+                f"  {TargetValidator.FORMAT_EXAMPLE}"
+            )
+            return False, None, error_msg
         
         valid, protocol_lower, msg = TargetValidator.validate_protocol(protocol)
         if not valid:
-            return False, None, f"第{line_number}行: {msg}"
+            error_msg = (
+                f"第{line_number}行错误: {msg}\n"
+                f"  行内容: '{line}'\n"
+                f"  {TargetValidator.FORMAT_EXAMPLE}"
+            )
+            return False, None, error_msg
         
         return True, (host, port, protocol_lower), ""
 
@@ -458,8 +361,6 @@ class WeakPasswordScanner:
         
         self.scanner = ProtocolScanner(timeout=timeout)
         self.successful_logins: List[Dict[str, Any]] = []
-        self.network_errors: List[Dict[str, Any]] = []
-        self.auth_failures: List[Dict[str, Any]] = []
         
         self.lock = threading.Lock()
         self._setup_logging()
@@ -475,7 +376,6 @@ class WeakPasswordScanner:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.log_file = os.path.join(self.output_dir, f"scan_result_{timestamp}.log")
         self.result_file = os.path.join(self.output_dir, f"successful_logins_{timestamp}.json")
-        self.error_file = os.path.join(self.output_dir, f"errors_{timestamp}.json")
         
         log_level = logging.DEBUG if self.debug else logging.INFO
         
@@ -517,7 +417,7 @@ class WeakPasswordScanner:
                 
                 if not valid:
                     errors.append(msg)
-                    self.logger.warning(f"目标格式错误: {msg}")
+                    self.logger.error(f"目标格式错误: {msg}")
                     continue
                 
                 if target:
@@ -529,7 +429,15 @@ class WeakPasswordScanner:
                         self.logger.debug(f"跳过目标 {host}:{port}，协议 {protocol} 不在扫描列表中")
         
         if errors:
-            self.logger.warning(f"目标文件中发现 {len(errors)} 个格式错误")
+            error_summary = (
+                f"\n{'='*60}\n"
+                f"目标文件格式错误汇总 ({len(errors)} 个错误):\n"
+                f"{'='*60}\n"
+            )
+            for i, err in enumerate(errors, 1):
+                error_summary += f"\n错误 {i}:\n{err}\n"
+            self.logger.error(error_summary)
+            raise ValueError(f"目标文件存在格式错误，请检查上述提示")
         
         if not targets:
             raise ValueError(f"没有加载到有效的目标，请检查目标文件格式和协议配置")
@@ -584,34 +492,32 @@ class WeakPasswordScanner:
         message: str
     ):
         """记录扫描结果"""
-        login_info = {
-            "host": host,
-            "port": port,
-            "protocol": protocol,
-            "username": username,
-            "password": password,
-            "timestamp": datetime.now().isoformat(),
-            "result": result.value,
-            "message": message
-        }
-        
-        with self.lock:
-            if result == ConnectionResult.SUCCESS:
+        if result == ConnectionResult.SUCCESS:
+            login_info = {
+                "host": host,
+                "port": port,
+                "protocol": protocol,
+                "username": username,
+                "password": password,
+                "timestamp": datetime.now().isoformat(),
+                "result": result.value,
+                "message": message
+            }
+            
+            with self.lock:
                 self.successful_logins.append(login_info)
-                self.logger.info(f"[成功] {protocol}://{host}:{port} - {username}:{password}")
-            elif result == ConnectionResult.NETWORK_ERROR:
-                self.network_errors.append(login_info)
-                self.logger.warning(f"[网络错误] {protocol}://{host}:{port} - {message}")
-            elif result == ConnectionResult.TIMEOUT:
-                self.network_errors.append(login_info)
-                self.logger.warning(f"[超时] {protocol}://{host}:{port} - {message}")
-            elif result == ConnectionResult.AUTH_FAILED:
-                self.auth_failures.append(login_info)
-                if self.debug:
-                    self.logger.debug(f"[认证失败] {protocol}://{host}:{port} - {username}:{password}")
-            else:
-                if self.debug:
-                    self.logger.debug(f"[{result.value}] {protocol}://{host}:{port} - {message}")
+            
+            self.logger.info(f"[成功] {protocol}://{host}:{port} - {username}:{password}")
+        elif result == ConnectionResult.NETWORK_ERROR:
+            self.logger.warning(f"[网络错误] {protocol}://{host}:{port} - {message}")
+        elif result == ConnectionResult.TIMEOUT:
+            self.logger.warning(f"[超时] {protocol}://{host}:{port} - {message}")
+        elif result == ConnectionResult.AUTH_FAILED:
+            if self.debug:
+                self.logger.debug(f"[认证失败] {protocol}://{host}:{port} - {username}:{password}")
+        else:
+            if self.debug:
+                self.logger.debug(f"[{result.value}] {protocol}://{host}:{port} - {message}")
     
     def _test_login(
         self, 
@@ -621,11 +527,7 @@ class WeakPasswordScanner:
         username: str, 
         password: str
     ) -> Tuple[ConnectionResult, str, str, int, str, str, str]:
-        """测试单个登录
-        
-        Returns:
-            (结果类型, 详细信息, 主机, 端口, 协议, 用户名, 密码)
-        """
+        """测试单个登录"""
         try:
             if protocol == 'ssh':
                 result, message = self.scanner.test_ssh(host, port, username, password)
@@ -647,7 +549,7 @@ class WeakPasswordScanner:
             return ConnectionResult.PROTOCOL_ERROR, str(e), host, port, protocol, username, password
     
     def _write_results(self):
-        """统一写入扫描结果"""
+        """统一写入扫描结果（仅成功登录）"""
         self.logger.info("正在保存扫描结果...")
         
         if self.successful_logins:
@@ -655,27 +557,16 @@ class WeakPasswordScanner:
                 json.dump({
                     "scan_info": {
                         "timestamp": datetime.now().isoformat(),
-                        "total_successful": len(self.successful_logins),
-                        "total_network_errors": len(self.network_errors),
-                        "total_auth_failures": len(self.auth_failures)
+                        "total_successful": len(self.successful_logins)
                     },
                     "successful_logins": self.successful_logins
                 }, f, ensure_ascii=False, indent=2)
             self.logger.info(f"成功登录结果已保存到: {self.result_file}")
-        
-        if self.network_errors:
-            with open(self.error_file, 'w', encoding='utf-8') as f:
-                json.dump({
-                    "network_errors": self.network_errors
-                }, f, ensure_ascii=False, indent=2)
-            self.logger.info(f"网络错误日志已保存到: {self.error_file}")
+        else:
+            self.logger.info("没有发现成功登录，跳过结果文件写入")
     
     def scan(self) -> Dict[str, Any]:
-        """开始扫描
-        
-        Returns:
-            包含扫描统计和结果的字典
-        """
+        """开始扫描"""
         self.logger.info("=" * 60)
         self.logger.info("开始弱口令扫描")
         self.logger.info("=" * 60)
@@ -732,21 +623,15 @@ class WeakPasswordScanner:
         self.logger.info("-" * 60)
         self.logger.info("扫描完成!")
         self.logger.info(f"  成功登录: {len(self.successful_logins)} 个")
-        self.logger.info(f"  网络错误: {len(self.network_errors)} 个")
-        self.logger.info(f"  认证失败: {len(self.auth_failures)} 个")
         self.logger.info("=" * 60)
         
         self._write_results()
         
         return {
             "successful": self.successful_logins,
-            "network_errors": self.network_errors,
-            "auth_failures": self.auth_failures,
             "statistics": {
                 "total_attempts": total_tasks,
-                "successful_count": len(self.successful_logins),
-                "network_error_count": len(self.network_errors),
-                "auth_failure_count": len(self.auth_failures)
+                "successful_count": len(self.successful_logins)
             }
         }
 
