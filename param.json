@@ -1,0 +1,47 @@
+{
+  "name": "Weak Password Scanner",
+  "params": [
+    {
+      "keyword": "--targets",
+      "desc": "目标列表文件路径，每行格式为：host port protocol，例如：192.168.1.1 22 ssh",
+      "default": "",
+      "must": true
+    },
+    {
+      "keyword": "--protocols",
+      "desc": "协议列表，用逗号分隔，支持的协议包括：ssh、mysql、redis、ftp、rdp，例如：ssh,mysql,redis",
+      "default": "",
+      "must": true
+    },
+    {
+      "keyword": "--users",
+      "desc": "用户名字典文件路径，每行一个用户名，以#开头的行视为注释",
+      "default": "",
+      "must": true
+    },
+    {
+      "keyword": "--passwords",
+      "desc": "密码字典文件路径，每行一个密码，以#开头的行视为注释",
+      "default": "",
+      "must": true
+    },
+    {
+      "keyword": "--threads",
+      "desc": "并发线程数，控制同时尝试的登录连接数量，建议根据目标服务器的负载能力设置",
+      "default": "10",
+      "must": false
+    },
+    {
+      "keyword": "--timeout",
+      "desc": "连接超时时间（秒），等待目标服务器响应的最长时间",
+      "default": "5",
+      "must": false
+    },
+    {
+      "keyword": "--output",
+      "desc": "输出目录，扫描结果和日志文件将保存到该目录",
+      "default": "./logs",
+      "must": false
+    }
+  ]
+}

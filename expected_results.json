@@ -1,0 +1,54 @@
+{
+  "description": "预设的弱口令账号列表，用于验证扫描结果的准确性",
+  "expected_logins": [
+    {
+      "host": "localhost",
+      "port": 2222,
+      "protocol": "ssh",
+      "username": "testuser",
+      "password": "password123"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "root",
+      "password": "root123"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "dbuser",
+      "password": "dbpass"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "admin",
+      "password": "admin123"
+    },
+    {
+      "host": "localhost",
+      "port": 3306,
+      "protocol": "mysql",
+      "username": "guest",
+      "password": "guest"
+    },
+    {
+      "host": "localhost",
+      "port": 6379,
+      "protocol": "redis",
+      "username": "",
+      "password": "redispass"
+    },
+    {
+      "host": "localhost",
+      "port": 21,
+      "protocol": "ftp",
+      "username": "ftpuser",
+      "password": "ftppass"
+    }
+  ]
+}
