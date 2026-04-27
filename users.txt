@@ -1,12 +1,19 @@
 # 用户名字典
 # 每行一个用户名
+# 注意：Redis协议不需要用户名，会自动忽略
 
-# 通用用户名
+# SSH服务用户名
+testuser
+
+# MySQL服务用户名
 root
+dbuser
 admin
 guest
+
+# FTP服务用户名
+ftpuser
+
+# 通用测试用户名
 test
 user
-dbuser
-ftpuser
-testuser
