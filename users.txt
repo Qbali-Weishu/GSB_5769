@@ -1,0 +1,12 @@
+# 用户名字典
+# 每行一个用户名
+
+# 通用用户名
+root
+admin
+guest
+test
+user
+dbuser
+ftpuser
+testuser

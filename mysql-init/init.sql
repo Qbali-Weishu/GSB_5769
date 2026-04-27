@@ -1,0 +1,8 @@
+-- 创建额外的测试用户
+CREATE USER IF NOT EXISTS 'admin'@'%' IDENTIFIED BY 'admin123';
+GRANT ALL PRIVILEGES ON *.* TO 'admin'@'%';
+
+CREATE USER IF NOT EXISTS 'guest'@'%' IDENTIFIED BY 'guest';
+GRANT SELECT ON *.* TO 'guest'@'%';
+
+FLUSH PRIVILEGES;
